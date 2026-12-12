@@ -135,7 +135,7 @@ jobs:
       # so a skip is never silent.
       - name: Post review summary
         if: steps.claude.outcome == 'success'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         env:
           PUSH_DIFF: ${{ steps.precheck.outputs.push_diff }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
