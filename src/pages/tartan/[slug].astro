@@ -5,20 +5,19 @@ import TartanInfo from '../../components/TartanInfo.astro';
 import TartanTree from '../../components/TartanTree.astro';
 import SvgDownloadLink from '../../components/SvgDownloadLink.astro';
 import PngDownloadLink from '../../components/PngDownloadLink';
-import { getTartanBySlug, getAdjacentTartans, getFamilyTreeById } from '../../lib/db';
+import { getTartanPage } from '../../lib/db';
 import { buildSvgString } from '../../lib/tartan';
 import { env } from 'cloudflare:workers';
 
 const { slug } = Astro.params;
 const db = env.DB;
 
-const tartan = await getTartanBySlug(db, slug!);
-if (!tartan) {
+const page = await getTartanPage(db, slug!);
+if (!page) {
   return Astro.redirect('/404');
 }
 
-const { previous, next } = await getAdjacentTartans(db, slug!);
-const family = await getFamilyTreeById(db, tartan.id);
+const { tartan, adjacent: { previous, next }, family } = page;
 const { svg, size } = buildSvgString(tartan.threadcount, tartan.palette);
 const svgData = encodeURIComponent(svg);
 const description = `You can download here this beautiful seamless ${tartan.name} tartan pattern. It's available both as an SVG file or in a PNG format.`;

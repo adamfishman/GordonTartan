@@ -88,20 +88,49 @@ export async function getTartansByLetter(
   return { tartans: tartans.results || [], total };
 }
 
-export async function getAdjacentTartans(db: D1Database, slug: string): Promise<AdjacentTartans> {
-  const prev = await db
-    .prepare("SELECT slug, name FROM tartans WHERE slug < ? ORDER BY slug DESC LIMIT 1")
-    .bind(slug)
-    .first<{ slug: string; name: string }>();
+export interface TartanPage {
+  tartan: Tartan;
+  adjacent: AdjacentTartans;
+  family: TartanFamilyTree;
+}
 
-  const next = await db
-    .prepare("SELECT slug, name FROM tartans WHERE slug > ? ORDER BY slug ASC LIMIT 1")
-    .bind(slug)
-    .first<{ slug: string; name: string }>();
+/** Everything a tartan's page shows, in one round trip to D1 instead of five. */
+export async function getTartanPage(db: D1Database, slug: string): Promise<TartanPage | null> {
+  const [tartan, previous, next, ancestors, descendants] = await db.batch<any>([
+    db.prepare('SELECT * FROM tartans WHERE slug = ?').bind(slug),
+    db.prepare('SELECT slug, name FROM tartans WHERE slug < ? ORDER BY slug DESC LIMIT 1').bind(slug),
+    db.prepare('SELECT slug, name FROM tartans WHERE slug > ? ORDER BY slug ASC LIMIT 1').bind(slug),
+    db.prepare(`
+      WITH RECURSIVE ancestors(id, slug, name, parent_id) AS (
+        SELECT id, slug, name, parent_id FROM tartans WHERE slug = ?
+        UNION ALL
+        SELECT t.id, t.slug, t.name, t.parent_id
+        FROM tartans t
+        JOIN ancestors a ON a.parent_id = t.id
+      )
+      SELECT id, slug, name FROM ancestors WHERE slug != ?
+    `).bind(slug, slug),
+    db.prepare(`
+      WITH RECURSIVE descendants(id, slug, name, parent_id) AS (
+        SELECT id, slug, name, parent_id FROM tartans
+        WHERE parent_id = (SELECT id FROM tartans WHERE slug = ?)
+        UNION ALL
+        SELECT t.id, t.slug, t.name, t.parent_id
+        FROM tartans t
+        JOIN descendants d ON d.id = t.parent_id
+      )
+      SELECT id, slug, name, parent_id FROM descendants
+    `).bind(slug),
+  ]);
 
+  if (!tartan.results[0]) return null;
   return {
-    previous: prev || null,
-    next: next || null,
+    tartan: tartan.results[0] as Tartan,
+    adjacent: { previous: previous.results[0] ?? null, next: next.results[0] ?? null },
+    family: {
+      ancestors: ancestors.results as TartanLink[],
+      descendants: descendants.results as TartanTreeNode[],
+    },
   };
 }
 
@@ -124,35 +153,6 @@ export async function getChildrenByParentId(db: D1Database, parentId: number): P
     .bind(parentId)
     .all<TartanLink>();
   return result.results || [];
-}
-
-export async function getFamilyTreeById(db: D1Database, tartanId: number): Promise<TartanFamilyTree> {
-  const ancestors = await db.prepare(`
-    WITH RECURSIVE ancestors(id, slug, name, parent_id) AS (
-      SELECT id, slug, name, parent_id FROM tartans WHERE id = ?
-      UNION ALL
-      SELECT t.id, t.slug, t.name, t.parent_id
-      FROM tartans t
-      JOIN ancestors a ON a.parent_id = t.id
-    )
-    SELECT id, slug, name FROM ancestors WHERE id != ?
-  `).bind(tartanId, tartanId).all<TartanLink>();
-
-  const descendants = await db.prepare(`
-    WITH RECURSIVE descendants(id, slug, name, parent_id) AS (
-      SELECT id, slug, name, parent_id FROM tartans WHERE parent_id = ?
-      UNION ALL
-      SELECT t.id, t.slug, t.name, t.parent_id
-      FROM tartans t
-      JOIN descendants d ON d.id = t.parent_id
-    )
-    SELECT id, slug, name, parent_id FROM descendants
-  `).bind(tartanId).all<TartanTreeNode>();
-
-  return {
-    ancestors: ancestors.results || [],
-    descendants: descendants.results || [],
-  };
 }
 
 // ORDER BY RANDOM() reads every row (~11k rows read on D1). Instead, pick a random

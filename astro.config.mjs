@@ -14,6 +14,11 @@ export default defineConfig({
     imageService: 'passthrough',
   }),
   integrations: [react()],
+  vite: {
+    // Part of every edge-cache key (src/lib/page-cache.ts): a cached page points at this
+    // build's hashed CSS and JS, which the next deploy removes.
+    define: { __BUILD_ID__: JSON.stringify(Date.now().toString(36)) },
+  },
   image: {
     service: { entrypoint: 'astro/assets/services/noop' },
   },
