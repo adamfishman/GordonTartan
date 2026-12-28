@@ -2,6 +2,16 @@
 
 type D1Database = import('@cloudflare/workers-types').D1Database;
 
+// Set at build time by astro.config.mjs
+declare const __BUILD_ID__: string;
+
+declare namespace App {
+  interface Locals {
+    // Set by @astrojs/cloudflare
+    cfContext: { waitUntil(promise: Promise<unknown>): void };
+  }
+}
+
 // Bindings from wrangler.toml, read with `import { env } from 'cloudflare:workers'`.
 // Declared here rather than by loading @cloudflare/workers-types globally, whose
 // globals clash with the DOM types the React components use.

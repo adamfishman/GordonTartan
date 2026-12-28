@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { readFileSync, readdirSync } from 'node:fs'
 import {
   getTartanBySlug,
   getTartansByLetter,
-  getAdjacentTartans,
+  getTartanPage,
   getRandomOfficialSlug,
   createTartan,
   getLetterPageCount,
@@ -124,38 +126,58 @@ describe('getTartansByLetter', () => {
 })
 
 // ---------------------------------------------------------------------------
-// getAdjacentTartans
+// getTartanPage
 // ---------------------------------------------------------------------------
-describe('getAdjacentTartans', () => {
-  const prev = { slug: 'gordon', name: 'Gordon' }
-  const next = { slug: 'gordon-red', name: 'Gordon Red' }
+// Runs the real SQL, against SQLite with the real migrations.
+describe('getTartanPage', () => {
+  const sqlite = new DatabaseSync(':memory:')
+  for (const file of readdirSync('migrations').sort()) sqlite.exec(readFileSync(`migrations/${file}`, 'utf8'))
+  const add = (id: number, slug: string, parent: number | null = null) =>
+    sqlite
+      .prepare('INSERT INTO tartans (id, name, description, palette, threadcount, slug, parent_id, is_official) VALUES (?, ?, ?, ?, ?, ?, ?, 1)')
+      .run(id, slug.toUpperCase(), '', 'K#000000', 'K/2 K2', slug, parent)
+  add(1, 'bruce')
+  add(2, 'gordon')
+  add(3, 'gordon-red', 2)
+  add(4, 'gordon-red-dark', 3)
+  add(5, 'wallace')
 
-  it('returns both previous and next when both exist', async () => {
-    const db = makeDb([async () => prev, async () => next])
-    const result = await getAdjacentTartans(db, 'gordon-modern')
-    expect(result.previous).toEqual(prev)
-    expect(result.next).toEqual(next)
+  let trips = 0
+  const db: any = {
+    prepare: (sql: string) => ({ bind: (...args: any[]) => () => ({ results: sqlite.prepare(sql).all(...args) }) }),
+    batch: async (statements: Array<() => any>) => {
+      trips++
+      return statements.map((run) => run())
+    },
+  }
+  const slugs = (rows: Array<{ slug: string }>) => rows.map((r) => r.slug)
+
+  it('returns the tartan, its neighbours and its family in one round trip', async () => {
+    trips = 0
+    const page = await getTartanPage(db, 'gordon-red')
+    expect(page?.tartan.id).toBe(3)
+    expect(page?.adjacent).toMatchObject({ previous: { slug: 'gordon' }, next: { slug: 'gordon-red-dark' } })
+    expect(slugs(page!.family.ancestors)).toEqual(['gordon'])
+    expect(slugs(page!.family.descendants)).toEqual(['gordon-red-dark'])
+    expect(trips).toBe(1)
   })
 
-  it('returns null for previous when the tartan is first alphabetically', async () => {
-    const db = makeDb([async () => null, async () => next])
-    const result = await getAdjacentTartans(db, 'aardvark')
-    expect(result.previous).toBeNull()
-    expect(result.next).toEqual(next)
+  it('includes every generation below, with parents for building the tree', async () => {
+    const page = await getTartanPage(db, 'gordon')
+    expect(page?.family.ancestors).toEqual([])
+    expect(page?.family.descendants.map((d) => [d.slug, d.parent_id])).toEqual([['gordon-red', 2], ['gordon-red-dark', 3]])
   })
 
-  it('returns null for next when the tartan is last alphabetically', async () => {
-    const db = makeDb([async () => prev, async () => null])
-    const result = await getAdjacentTartans(db, 'zz-last')
-    expect(result.previous).toEqual(prev)
-    expect(result.next).toBeNull()
+  it('has no neighbour past either end, and no family for a tartan on its own', async () => {
+    const first = await getTartanPage(db, 'bruce')
+    const last = await getTartanPage(db, 'wallace')
+    expect(first?.adjacent.previous).toBeNull()
+    expect(last?.adjacent.next).toBeNull()
+    expect(first?.family).toEqual({ ancestors: [], descendants: [] })
   })
 
-  it('returns null for both when the tartan is the only entry', async () => {
-    const db = makeDb([async () => null, async () => null])
-    const result = await getAdjacentTartans(db, 'only-tartan')
-    expect(result.previous).toBeNull()
-    expect(result.next).toBeNull()
+  it('returns null for an unknown slug', async () => {
+    expect(await getTartanPage(db, 'gordon-blue')).toBeNull()
   })
 })
 
