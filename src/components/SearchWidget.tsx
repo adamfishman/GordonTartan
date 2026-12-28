@@ -1,5 +1,6 @@
-import { useState, useRef, useEffect } from 'react';
-import lunr from 'lunr';
+import { useState, useRef } from 'react';
+import type lunr from 'lunr';
+import { loadSearchIndex, type SearchData } from '../lib/searchIndex';
 
 interface SearchResult {
   slug: string;
@@ -29,68 +30,56 @@ function SearchResults({ results }: { results: SearchResult[] }) {
   );
 }
 
+// LEADING | TRAILING. A literal, so the widget itself doesn't need lunr loaded.
+const WILDCARD_BOTH = 3 as lunr.Query.wildcard;
+
+// null when the last word is still too short to search: keep showing what's there
+function search({ index, store }: SearchData, query: string): SearchResult[] | null {
+  const keywords = query.trim().replace(/\*/g, '').toLowerCase().split(/\s+/);
+  if (keywords[keywords.length - 1].length < 2) return null;
+
+  let matches: SearchResult[] | null = null;
+  for (const el of keywords.filter((k) => k.length > 1)) {
+    const found = index
+      .query((q) => {
+        q.term(el, { editDistance: el.length > 5 ? 1 : 0 });
+        q.term(el, { wildcard: WILDCARD_BOTH });
+      })
+      .map(({ ref }) => ({ slug: ref, title: store[ref]?.title || ref }));
+    matches = matches ? matches.filter((m) => found.some((f) => f.slug === m.slug)) : found;
+  }
+  return matches ?? [];
+}
+
 export default function SearchWidget() {
   const inputEl = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState('');
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const indexRef = useRef<lunr.Index | null>(null);
-  const storeRef = useRef<Record<string, { title: string }>>({});
-  const [loaded, setLoaded] = useState(false);
+  // null until the index has loaded and a search has run
+  const [results, setResults] = useState<SearchResult[] | null>(null);
+  const latest = useRef('');
 
-  useEffect(() => {
-    // Lazy load the search index
-    fetch('/search-index.json')
-      .then((res) => res.json())
-      .then((data) => {
-        indexRef.current = lunr.Index.load(data.index);
-        storeRef.current = data.store;
-        setLoaded(true);
-      })
-      .catch(() => {
-        // Search index not available yet
-      });
-  }, []);
+  // Start loading when the box gets focus, so the index is usually ready by the first letters.
+  const preload = () => {
+    loadSearchIndex().catch(() => {});
+  };
 
-  const handleSearch = (query: string) => {
+  const handleSearch = async (query: string) => {
     setValue(query);
+    latest.current = query;
 
-    if (!query.length) {
-      setResults([]);
+    if (!query.trim().length) {
+      setResults(null);
       return;
     }
 
-    if (!indexRef.current || !loaded) return;
-
-    const keywords = query.trim().replace(/\*/g, '').toLowerCase().split(/\s+/);
-    if (keywords[keywords.length - 1].length < 2) return;
-
     try {
-      const index = indexRef.current;
-      const store = storeRef.current;
-      let andSearch: SearchResult[] = [];
-
-      keywords
-        .filter((el: string) => el.length > 1)
-        .forEach((el: string, i: number) => {
-          const keywordSearch = index
-            .query(function (q: lunr.Query) {
-              q.term(el, { editDistance: el.length > 5 ? 1 : 0 });
-              q.term(el, { wildcard: 3 as lunr.Query.wildcard }); // LEADING | TRAILING
-            })
-            .map(({ ref }: { ref: string }) => ({
-              slug: ref,
-              title: store[ref]?.title || ref,
-            }));
-
-          andSearch =
-            i > 0
-              ? andSearch.filter((x: SearchResult) => keywordSearch.some((k: SearchResult) => k.slug === x.slug))
-              : keywordSearch;
-        });
-
-      setResults(andSearch);
+      const data = await loadSearchIndex();
+      // Only the newest text counts: letters typed while loading each wait here.
+      if (latest.current !== query) return;
+      const found = search(data, query);
+      if (found) setResults(found);
     } catch {
-      // ignore search errors
+      // Search index not available; the next letter tries again
     }
   };
 
@@ -110,6 +99,7 @@ export default function SearchWidget() {
           ref={inputEl}
           type="search"
           value={value}
+          onFocus={preload}
           onChange={(e) => handleSearch(e.target.value)}
           placeholder="Search Tartans by Name"
         />
@@ -118,8 +108,7 @@ export default function SearchWidget() {
             type="button"
             aria-label="Reset search"
             onClick={() => {
-              setValue('');
-              setResults([]);
+              handleSearch('');
               inputEl.current?.focus();
             }}
           >
@@ -129,7 +118,7 @@ export default function SearchWidget() {
           </button>
         )}
       </div>
-      {value.trim().length > 1 && <SearchResults results={results} />}
+      {value.trim().length > 1 && results && <SearchResults results={results} />}
     </div>
   );
 }
