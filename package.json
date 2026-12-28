@@ -11,9 +11,11 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
+    "db:migrate:local": "cf d1 migrations apply e0e62aa5-5586-4370-b7d9-e960a8a31437 --local",
+    "db:migrate:remote": "cf d1 migrations apply e0e62aa5-5586-4370-b7d9-e960a8a31437",
     "seed": "node scripts/seed-d1.js --local",
     "seed:remote": "node scripts/seed-d1.js",
-    "deploy": "npm run build && wrangler d1 migrations apply gordon-tartan-db --remote && wrangler deploy"
+    "deploy": "npm run build && npm run db:migrate:remote && cf deploy --prebuilt"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.12",
@@ -36,9 +38,9 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.0.0",
     "@vitest/coverage-v8": "^5.1.2",
+    "cf": "^1.4.0",
     "happy-dom": "^21.0.4",
-    "vitest": "^5.0.5",
-    "wrangler": "^4.176.0"
+    "vitest": "^5.0.5"
   },
   "overrides": {
     "miniflare": {

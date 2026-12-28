@@ -60,7 +60,7 @@ Then use `git push origin <branch>` to push to your fork and open PRs from there
 ### Prerequisites
 
 - [Node.js](https://nodejs.org) 24 (pinned in `.nvmrc`; run `nvm use`)
-- A [Cloudflare account](https://cloudflare.com) with Wrangler authenticated (`npx wrangler login`)
+- A [Cloudflare account](https://cloudflare.com) signed in with the Cloudflare CLI (`npx cf auth login`)
 
 ### Install dependencies
 
@@ -71,12 +71,13 @@ npm install
 ### Seed the local database
 
 ```bash
-npx wrangler d1 migrations apply gordon-tartan-db --local
+npm run db:migrate:local
 npm run seed
 ```
 
-`npm run seed` only touches the local D1 in `.wrangler/state`. `npm run seed:remote` loads the
-production database; there is no undo, so use it only on an empty database.
+`npm run seed` only touches the local D1 in `.cloudflare/state`, and does nothing if it has already
+run there (delete that folder to start over). `npm run seed:remote` loads the production database;
+there is no undo, so use it only on an empty database.
 
 ### Admin token
 
@@ -85,7 +86,7 @@ is refused.
 
 ```bash
 echo 'ADMIN_TOKEN="pick-a-long-random-string"' >> .dev.vars   # local
-npx wrangler secret put ADMIN_TOKEN                            # production
+npx wrangler secret put ADMIN_TOKEN --name gordon-tartan       # production
 ```
 
 The create and edit pages ask for the token on first save and remember it in that browser.
@@ -119,6 +120,22 @@ npm run build
 ```
 
 ### Deploy to Cloudflare
+
+The Worker's name and bindings are in `cloudflare.config.ts`. `npm run build` writes the site to
+`.cloudflare/output`, and `cf` deploys that.
+
+Cloudflare Workers Builds deploys every push to `main` and uploads a preview for other branches. Its
+commands are in the dashboard, not in this repo (**Workers & Pages → gordon-tartan → Settings → Builds**):
+
+| Setting | Command |
+|---|---|
+| Build command | `npm run build` |
+| Deploy command | `npx cf deploy --prebuilt` |
+| Non-production branch deploy command | `npx cf workers versions create --prebuilt` |
+
+These don't run database migrations. Run `npm run db:migrate:remote` before merging a change that needs one.
+
+To deploy by hand, which does run migrations first:
 
 ```bash
 npm run deploy

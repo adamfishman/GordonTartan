@@ -12,13 +12,13 @@ declare namespace App {
   }
 }
 
-// Bindings from wrangler.toml, read with `import { env } from 'cloudflare:workers'`.
+// Bindings from cloudflare.config.ts, read with `import { env } from 'cloudflare:workers'`.
 // Declared here rather than by loading @cloudflare/workers-types globally, whose
 // globals clash with the DOM types the React components use.
 declare module 'cloudflare:workers' {
   export const env: {
     DB: D1Database;
-    // Worker secret, not in wrangler.toml: `wrangler secret put ADMIN_TOKEN`.
+    // Worker secret; its value is set outside the repo (see the README).
     ADMIN_TOKEN?: string;
   };
 }

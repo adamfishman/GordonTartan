@@ -1,5 +1,5 @@
 // Admin-only access for write endpoints. The token lives in the ADMIN_TOKEN Worker
-// secret (`wrangler secret put ADMIN_TOKEN`; `.dev.vars` locally). If the secret
+// secret (production; see the README) or `.dev.vars` (local). If the secret
 // isn't set, every request is refused, so a missing secret can't open writes up.
 
 export function isAuthorized(
