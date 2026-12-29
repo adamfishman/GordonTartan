@@ -22,8 +22,12 @@ dist/
 .cache/
 
 # Cloudflare
+.cloudflare/
 .wrangler/
-.dev.vars
+.dev.vars*
+
+# Written by scripts/seed-d1.js
+.seed-tmp/
 
 # Search index (generated at build time)
 public/search-index.json
@@ -38,4 +42,3 @@ Thumbs.db
 
 # TypeScript
 *.tsbuildinfo
-

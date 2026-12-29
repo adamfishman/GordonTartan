@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -81,12 +81,11 @@ const records = parseCSV(csvContent);
 console.log(`Parsed ${records.length} tartans from CSV`);
 
 const isLocal = process.argv.includes('--local');
-const remoteFlag = isLocal ? '--local' : '--remote';
-const dbName = 'gordon-tartan-db';
-const tmpDir = resolve(__dirname, '../.seed-tmp');
-mkdirSync(tmpDir, { recursive: true });
+// gordon-tartan-db: the DB binding's id in cloudflare.config.ts
+const databaseId = 'e0e62aa5-5586-4370-b7d9-e960a8a31437';
+const root = resolve(__dirname, '..');
+const tmpDir = resolve(root, '.seed-tmp');
 
-const BATCH_SIZE = 50;
 const usedSlugs = new Set();
 const slugCounts = {};
 const allStatements = [];
@@ -120,31 +119,25 @@ for (const record of records) {
   );
 }
 
-console.log(`Generated ${allStatements.length} INSERT statements, executing in batches of ${BATCH_SIZE}...`);
+console.log(`Generated ${allStatements.length} INSERT statements, applying to the ${isLocal ? 'local' : 'production'} database...`);
 
-let batchNum = 0;
-for (let i = 0; i < allStatements.length; i += BATCH_SIZE) {
-  const batch = allStatements.slice(i, i + BATCH_SIZE);
-  const batchFile = resolve(tmpDir, `batch_${batchNum}.sql`);
-  writeFileSync(batchFile, batch.join('\n'));
+// cf can't run a SQL file against the local database, but it can apply one as a migration.
+// Its own tracking table (d1_seed) keeps it apart from the schema migrations, and means a
+// second run does nothing instead of failing on duplicate slugs.
+rmSync(tmpDir, { recursive: true, force: true });
+mkdirSync(tmpDir, { recursive: true });
+writeFileSync(resolve(tmpDir, 'seed.sql'), allStatements.join('\n'));
 
-  try {
-    execSync(`npx wrangler d1 execute ${dbName} ${remoteFlag} --file="${batchFile}"`, {
-      stdio: 'pipe',
-      cwd: resolve(__dirname, '..'),
-    });
-  } catch (err) {
-    console.error(`Error in batch ${batchNum} (rows ${i}-${i + batch.length - 1}):`, err.stderr?.toString() || err.message);
-    process.exit(1);
-  }
-
-  batchNum++;
-  if (batchNum % 20 === 0) {
-    console.log(`  ...inserted ${i + batch.length} / ${allStatements.length}`);
-  }
+try {
+  execFileSync(
+    'npx',
+    ['cf', 'd1', 'migrations', 'apply', databaseId, ...(isLocal ? ['--local'] : []), '--dir', '.seed-tmp', '--table', 'd1_seed'],
+    { stdio: 'inherit', cwd: root },
+  );
+} catch {
+  process.exitCode = 1;
+} finally {
+  rmSync(tmpDir, { recursive: true, force: true });
 }
 
-// Clean up temp files
-rmSync(tmpDir, { recursive: true, force: true });
-
-console.log(`Done! Seeded ${allStatements.length} tartans.`);
+if (!process.exitCode) console.log(`Done! Seeded ${allStatements.length} tartans.`);
