@@ -130,12 +130,13 @@ commands are in the dashboard, not in this repo (**Workers & Pages → gordon-ta
 | Setting | Command |
 |---|---|
 | Build command | `npm run build` |
-| Deploy command | `npx cf deploy --prebuilt` |
-| Non-production branch deploy command | `npx cf workers versions create --prebuilt` |
+| Deploy command | `npm run db:migrate:remote && npx cf deploy --prebuilt` |
+| Version command (other branches) | `npx cf workers versions create --prebuilt` |
 
-These don't run database migrations. Run `npm run db:migrate:remote` before merging a change that needs one.
+Merging to `main` applies new database migrations before deploying. Previews of other branches don't run
+migrations, and they use the production database.
 
-To deploy by hand, which does run migrations first:
+To do the same by hand:
 
 ```bash
 npm run deploy
